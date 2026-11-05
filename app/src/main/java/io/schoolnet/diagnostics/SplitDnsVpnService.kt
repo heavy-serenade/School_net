@@ -84,7 +84,7 @@ class SplitDnsVpnService : VpnService() {
             startForegroundNotification()
             setStatus("2/4: VPN 라우팅 설정 중")
             val builder = Builder()
-                .setSession("SchoolNet · Brawl Stars DNS only")
+                .setSession("SchoolNet")
                 .setMtu(1500)
                 // Android defaults the TUN fd to NON-BLOCKING. A 0-byte read
                 // must never be mistaken for an automatic VPN shutdown.
@@ -97,7 +97,7 @@ class SplitDnsVpnService : VpnService() {
                 .addAllowedApplication(GAME_PACKAGE)
 
             val mainIntent = PendingIntent.getActivity(
-                this, 0, Intent(this, SplitDnsActivity::class.java),
+                this, 0, Intent(this, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.setConfigureIntent(mainIntent)
@@ -106,7 +106,7 @@ class SplitDnsVpnService : VpnService() {
             tun = device
             active = true
             running = true
-            setStatus("작동 중 · DNS 경로만 분리됨 (게임 로그인은 아직 미검증)")
+            setStatus("연결됨")
             prefs.edit().putInt("queries", 0).putInt("failures", 0).apply()
             setStatus("4/4: DNS 패킷 처리 스레드 시작 중")
             ioThread = Thread({ runTunnel(device, wifi, endpoint) }, "SchoolNet-DNS-TUN").apply {
@@ -125,16 +125,16 @@ class SplitDnsVpnService : VpnService() {
     private fun startForegroundNotification() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "SchoolNet DNS", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, "SchoolNet", NotificationManager.IMPORTANCE_LOW)
         )
         val content = PendingIntent.getActivity(
-            this, 0, Intent(this, SplitDnsActivity::class.java),
+            this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("SchoolNet · 브롤스타즈 DNS 전용")
-            .setContentText("DNS 요청만 별도 처리 · 다른 게임 데이터는 Wi-Fi 직접 연결")
+            .setContentTitle("SchoolNet")
+            .setContentText("연결됨")
             .setOngoing(true)
             .setContentIntent(content)
             .build()

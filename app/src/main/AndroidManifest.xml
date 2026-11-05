@@ -12,7 +12,6 @@
         android:allowBackup="false"
         android:theme="@style/Theme.SchoolNet"
         android:usesCleartextTraffic="false">
-        <activity android:name=".SplitDnsActivity" android:exported="false" />
         <service
             android:name=".SplitDnsVpnService"
             android:permission="android.permission.BIND_VPN_SERVICE"
@@ -25,8 +24,6 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="per-app DNS-only VPN interface" />
         </service>
-        <activity android:name=".BrawlStarsMobileActivity" android:exported="false" />
-        <activity android:name=".DnsAuditActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true">
