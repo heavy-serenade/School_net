@@ -66,3 +66,33 @@ GitHub → Actions → **Build Android APK** → **Run workflow** 또는 main에
 - 모바일 데이터 요금이 발생할 수 있습니다.
 
 > 이 기능은 학교 Wi-Fi 필터링을 우회하는 앱이 아닙니다. 학교의 접속 제한을 변경하지 않고, 사용자의 모바일 데이터에서 게임을 실행하도록 돕는 연결 전환 기능입니다.
+
+## v0.6 브롤스타즈 DNS-only split tunnel (실험 버전)
+
+이 버전은 이전 v0.5의 모바일 데이터 전환과 다르게 **학교 Wi-Fi를 유지하면서 브롤스타즈의 DNS 요청만 로컬 TUN으로 분리**하는 실제 VPNService 기반 동작을 구현합니다.
+
+### 기술
+- 사용자 VPN 권한을 요청한 뒤 Android `VpnService`의 `Builder.addAllowedApplication("com.supercell.brawlstars")` 로 브롤스타즈만 포함
+- TUN IP `10.233.0.2/32`, DNS 대상 `10.233.0.1`, 추가 경로 **`10.233.0.1/32`만** 설정
+- 로컬 TUN에서 IPv4 UDP/53 DNS 패킷 수신, RFC 8484 `application/dns-message` POST로 DNS 조회, DNS 응답을 로컬 UDP 패킷으로 반환
+- DoH 트래픽은 명시적으로 **Wi-Fi Network.openConnection**으로 전송하므로 모바일 데이터를 사용하지 않음
+- 일반 게임 IP 트래픽은 VPN에 전체 라우트가 없으므로 원래 Wi-Fi 네트워크로 직접 전송되도록 설계
+- 앱에서 DNS 우회 시작/중지, 원격 DNS Wi-Fi 도달성 검사, 브롤스타즈 실행
+- 사용할 서버는 AdGuard Unfiltered (기본), Quad9 또는 사용자 지정 HTTPS DNS endpoint 중 선택
+
+### 사용
+1. Wi-Fi 연결 유지. 다른 VPN과 PCAPdroid 종료.
+2. 메인 메뉴에서 **브롤스타즈 Wi-Fi DNS 분리 · v0.6**
+3. 우선 **Wi-Fi에서 서버 연결 검사**를 사용하여 DoH 서버의 응답을 확인
+4. 응답이 성공하면 **DNS 분리 시작** -> Android VPN 권한 승인
+5. 브롤스타즈를 실행해 로그인되는지 확인
+6. 실패하면 돌아와 DNS 요청/오류 수치를 확인하고 **DNS 분리 중지**.
+
+### 중요한 제한
+- 현재 **실험 버전**이며 Android 기기/게임의 DNS 구현에 따라 게임 조회를 성공적으로 가로채는지 실기기 검증이 필요합니다.
+- Wi-Fi에서 DoH 서버가 차단되면 이 기능도 작동하지 않습니다. 기존 Google 및 Cloudflare DoH는 실패했으므로 AdGuard 및 Quad9의 연결 테스트가 필요합니다.
+- 게임의 서버 IP, TLS/SNI, 포트 또는 UDP가 따로 차단돼 있다면 DNS만 바꿔도 로그인되지 않습니다.
+- DoH는 선택한 외부 사업자에게 게임의 DNS 질의를 전달합니다. 신뢰하는 서버만 사용하세요.
+- 이 DNS 전용 모드는 일반 VPN/프록시 서비스나 사용자 소유 중계 서버를 제공하지 않습니다.
+- UDP/53 IPv4 패킷만 구현합니다. DNS-over-TCP, 앱 자체 DoH, IPv6 전용 DNS 및 비표준 DNS 경로는 미지원입니다.
+- 학교 네트워크 사용 지침을 확인하고 허용된 네트워크에서만 테스트하세요.
