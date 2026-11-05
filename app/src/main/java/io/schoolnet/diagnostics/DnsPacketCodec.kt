@@ -38,8 +38,10 @@ internal object DnsPacketCodec {
         val dns = packet.copyOfRange(dnsStart, ihl + udpLength)
         if (dns.size !in 12..MAX_DNS) return null
         if ((dns[2].toInt() and 0x80) != 0) return null // QR must indicate a question
-        if (packet[16].toInt() != 10 || packet[17].toInt() != 233 ||
-            packet[18].toInt() != 0 || packet[19].toInt() != 1) return null
+        if ((packet[16].toInt() and 0xff) != 10 ||
+            (packet[17].toInt() and 0xff) != 233 ||
+            (packet[18].toInt() and 0xff) != 0 ||
+            (packet[19].toInt() and 0xff) != 1) return null
         return Question(
             packet.copyOfRange(12, 16),
             packet.copyOfRange(16, 20),
