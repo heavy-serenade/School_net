@@ -104,8 +104,8 @@ class SplitDnsVpnService : VpnService() {
                 start()
             }
         } catch (e: Exception) {
-            setStatus("시작 실패: " + e.javaClass.simpleName)
             closeTunnel()
+            setStatus("시작 실패: " + e.javaClass.simpleName + ": " + (e.message ?: "원인 불명"))
             stopSelf()
         }
         return START_NOT_STICKY
