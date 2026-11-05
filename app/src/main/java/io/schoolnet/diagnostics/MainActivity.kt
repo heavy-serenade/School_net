@@ -2,6 +2,7 @@ package io.schoolnet.diagnostics
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.SharedPreferences
@@ -118,6 +119,19 @@ class MainActivity : Activity() {
         targetCard.addView(hostField)
         root.addView(targetCard)
         root.addView(space(14))
+        val dnsButton = Button(this).apply {
+            text = "DNS 차단 정밀 진단 · v0.4"
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(bg)
+            background = rounded(accent, 14f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(54))
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, DnsAuditActivity::class.java))
+            }
+        }
+        root.addView(dnsButton)
+        root.addView(space(14))
 
         val controlsCard = card()
         controlsCard.addView(label("진단 기능별 스위치", 17f, white, true))
@@ -132,7 +146,7 @@ class MainActivity : Activity() {
         root.addView(space(14))
 
         val advancedCard = card()
-        advancedCard.addView(label("게임 연결 진단 · v0.3", 17f, white, true))
+        advancedCard.addView(label("게임 연결 진단", 17f, white, true))
         advancedCard.addView(space(6))
         advancedCard.addView(label("서로 다른 게임의 공통 네트워크 실패 원인을 좁히는 검사입니다. 게임 자체의 로그인 성공을 보장하지 않습니다.", 12f, muted))
         advancedCard.addView(space(12))
@@ -206,7 +220,7 @@ class MainActivity : Activity() {
         resultsCard.addView(resultsText)
         root.addView(resultsCard)
         root.addView(space(20))
-        root.addView(label("v0.3  •  진단 앱\nUDP STUN 성공/실패는 특정 게임 트래픽 허용/차단의 증거가 아닙니다. 앱별 로그인 통신을 관찰하거나 다른 앱의 트래픽을 우회하지 않습니다.", 12f, muted))
+        root.addView(label("v0.4  •  진단 앱\nUDP STUN 성공/실패는 특정 게임 트래픽 허용/차단의 증거가 아닙니다. 앱별 로그인 통신을 관찰하거나 다른 앱의 트래픽을 우회하지 않습니다.", 12f, muted))
         setContentView(scroll)
     }
 
