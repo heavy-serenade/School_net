@@ -77,7 +77,7 @@ class MainActivity : Activity() {
             textSize = 17f
             gravity = Gravity.CENTER
             setTextColor(secondaryColor)
-            setTypeface(typeface, Typeface.MEDIUM)
+            setTypeface(typeface, Typeface.NORMAL)
         }
         statusPanel.addView(statusText, LinearLayout.LayoutParams(-1, -2))
         root.addView(statusPanel, LinearLayout.LayoutParams(-1, -2).apply {
