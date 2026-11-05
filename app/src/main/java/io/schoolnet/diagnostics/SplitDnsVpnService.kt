@@ -58,6 +58,7 @@ class SplitDnsVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             closeTunnel()
+            setStatus("사용자가 DNS 분리를 중지했습니다.")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -78,8 +79,10 @@ class SplitDnsVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
-        startForegroundNotification()
         try {
+            setStatus("1/4: 포그라운드 서비스 알림 시작 중")
+            startForegroundNotification()
+            setStatus("2/4: VPN 라우팅 설정 중")
             val builder = Builder()
                 .setSession("SchoolNet · Brawl Stars DNS only")
                 .setMtu(1500)
@@ -93,16 +96,19 @@ class SplitDnsVpnService : VpnService() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.setConfigureIntent(mainIntent)
+            setStatus("3/4: Android VPN 인터페이스 생성 중")
             val device = builder.establish() ?: throw IOException("VPN TUN device not available")
             tun = device
             active = true
             running = true
             setStatus("작동 중 · DNS 경로만 분리됨 (게임 로그인은 아직 미검증)")
             prefs.edit().putInt("queries", 0).putInt("failures", 0).apply()
+            setStatus("4/4: DNS 패킷 처리 스레드 시작 중")
             ioThread = Thread({ runTunnel(device, wifi, endpoint) }, "SchoolNet-DNS-TUN").apply {
                 isDaemon = true
                 start()
             }
+            setStatus("VPN 연결 성공 · DNS 요청 대기 중")
         } catch (e: Exception) {
             closeTunnel()
             setStatus("시작 실패: " + e.javaClass.simpleName + ": " + (e.message ?: "원인 불명"))
@@ -170,8 +176,11 @@ class SplitDnsVpnService : VpnService() {
                 }
             }
         } catch (e: Exception) {
-            if (active) setStatus("DNS TUN 중지: " + e.javaClass.simpleName)
+            if (active) setStatus("DNS TUN 오류: " + e.javaClass.simpleName + ": " + (e.message ?: "원인 불명"))
         } finally {
+            if (active && prefs.getString("status", "")?.startsWith("DNS TUN 오류") != true) {
+                setStatus("DNS TUN 입력 종료: 인터페이스가 닫혔거나 읽기 중단")
+            }
             closeTunnel()
             stopSelf()
         }
@@ -213,7 +222,7 @@ class SplitDnsVpnService : VpnService() {
         running = false
         try { tun?.close() } catch (_: Exception) { }
         tun = null
-        setStatus("중지됨")
+        // Do not erase the preceding error. A deliberate stop is recorded by ACTION_STOP.
     }
 
     override fun onRevoke() {
