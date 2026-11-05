@@ -132,6 +132,19 @@ class MainActivity : Activity() {
         }
         root.addView(dnsButton)
         root.addView(space(14))
+        val gameModeButton = Button(this).apply {
+            text = "브롤스타즈 모바일 연결 · v0.5"
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(white)
+            background = rounded(panelBg, 14f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(54))
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, BrawlStarsMobileActivity::class.java))
+            }
+        }
+        root.addView(gameModeButton)
+        root.addView(space(14))
 
         val controlsCard = card()
         controlsCard.addView(label("진단 기능별 스위치", 17f, white, true))
@@ -220,7 +233,7 @@ class MainActivity : Activity() {
         resultsCard.addView(resultsText)
         root.addView(resultsCard)
         root.addView(space(20))
-        root.addView(label("v0.4  •  진단 앱\nUDP STUN 성공/실패는 특정 게임 트래픽 허용/차단의 증거가 아닙니다. 앱별 로그인 통신을 관찰하거나 다른 앱의 트래픽을 우회하지 않습니다.", 12f, muted))
+        root.addView(label("v0.5  •  진단 앱\nUDP STUN 성공/실패는 특정 게임 트래픽 허용/차단의 증거가 아닙니다. 앱별 로그인 통신을 관찰하거나 다른 앱의 트래픽을 우회하지 않습니다.", 12f, muted))
         setContentView(scroll)
     }
 
