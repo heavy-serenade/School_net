@@ -1,0 +1,230 @@
+package io.schoolnet.diagnostics
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.URL
+import java.util.concurrent.Executors
+import javax.net.ssl.HttpsURLConnection
+
+/**
+ * Experimental per-app DNS-only split tunnel:
+ * Only the game is included and the only TUN route is 10.233.0.1/32.
+ * No game data is proxied. It remains on the underlying network.
+ */
+class SplitDnsVpnService : VpnService() {
+    companion object {
+        const val ACTION_START = "io.schoolnet.diagnostics.START_DNS_TUN"
+        const val ACTION_STOP = "io.schoolnet.diagnostics.STOP_DNS_TUN"
+        const val EXTRA_ENDPOINT = "doh_endpoint"
+        const val DEFAULT_ENDPOINT = "https://unfiltered.adguard-dns.com/dns-query"
+        private const val CHANNEL_ID = "schoolnet_dns_v1"
+        private const val NOTIFICATION_ID = 405
+        private const val GAME_PACKAGE = "com.supercell.brawlstars"
+
+        @Volatile var running: Boolean = false
+            private set
+    }
+
+    @Volatile private var active = false
+    private var tun: ParcelFileDescriptor? = null
+    private var ioThread: Thread? = null
+    private val workers = Executors.newFixedThreadPool(4)
+    private val prefs by lazy { getSharedPreferences("schoolnet_dns_tunnel", Context.MODE_PRIVATE) }
+
+    private fun schoolWifi(): Network? {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        return cm.allNetworks.firstOrNull { network ->
+            val c = cm.getNetworkCapabilities(network)
+            c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            closeTunnel()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action != ACTION_START) return START_NOT_STICKY
+        if (active) return START_STICKY
+
+        val endpoint = intent.getStringExtra(EXTRA_ENDPOINT) ?: DEFAULT_ENDPOINT
+        val validated = try {
+            val url = URL(endpoint)
+            url.protocol == "https" && !url.host.isNullOrBlank() &&
+                url.userInfo == null && url.port in listOf(-1, 443)
+        } catch (_: Exception) { false }
+
+        val wifi = schoolWifi()
+        if (!validated || wifi == null) {
+            setStatus("시작 실패: HTTPS DNS 주소 또는 Wi-Fi 연결 확인")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        startForegroundNotification()
+        try {
+            val builder = Builder()
+                .setSession("SchoolNet · Brawl Stars DNS only")
+                .setMtu(1500)
+                .addAddress("10.233.0.2", 32)
+                .addDnsServer("10.233.0.1")
+                .addRoute("10.233.0.1", 32)
+                .addAllowedApplication(GAME_PACKAGE)
+
+            val mainIntent = PendingIntent.getActivity(
+                this, 0, Intent(this, SplitDnsActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setConfigureIntent(mainIntent)
+            val device = builder.establish() ?: throw IOException("VPN TUN device not available")
+            tun = device
+            active = true
+            running = true
+            setStatus("작동 중 · DNS 경로만 분리됨 (게임 로그인은 아직 미검증)")
+            prefs.edit().putInt("queries", 0).putInt("failures", 0).apply()
+            ioThread = Thread({ runTunnel(device, wifi, endpoint) }, "SchoolNet-DNS-TUN").apply {
+                isDaemon = true
+                start()
+            }
+        } catch (e: Exception) {
+            setStatus("시작 실패: " + e.javaClass.simpleName)
+            closeTunnel()
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startForegroundNotification() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "SchoolNet DNS", NotificationManager.IMPORTANCE_LOW)
+        )
+        val content = PendingIntent.getActivity(
+            this, 0, Intent(this, SplitDnsActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("SchoolNet · 브롤스타즈 DNS 전용")
+            .setContentText("DNS 요청만 별도 처리 · 다른 게임 데이터는 Wi-Fi 직접 연결")
+            .setOngoing(true)
+            .setContentIntent(content)
+            .build()
+        startForeground(NOTIFICATION_ID, notification)
+    }
+
+    private fun runTunnel(device: ParcelFileDescriptor, wifi: Network, endpoint: String) {
+        try {
+            FileInputStream(device.fileDescriptor).use { input ->
+                FileOutputStream(device.fileDescriptor).use { output ->
+                    val buffer = ByteArray(32767)
+                    while (active) {
+                        val len = input.read(buffer)
+                        if (len <= 0) break
+                        val request = DnsPacketCodec.decode(buffer.copyOf(len)) ?: continue
+                        workers.execute {
+                            if (!active) return@execute
+                            val answer = try {
+                                resolveWithDoh(wifi, endpoint, request.query)
+                            } catch (e: Exception) {
+                                val error = e.javaClass.simpleName +
+                                    (e.message?.take(70)?.let { ": $it" } ?: "")
+                                prefs.edit()
+                                    .putString("last_error", error)
+                                    .putInt("failures", prefs.getInt("failures", 0) + 1)
+                                    .apply()
+                                DnsPacketCodec.servfail(request)
+                            }
+                            val response = DnsPacketCodec.response(request, answer)
+                            try {
+                                synchronized(output) {
+                                    if (active) {
+                                        output.write(response)
+                                        prefs.edit().putInt(
+                                            "queries", prefs.getInt("queries", 0) + 1
+                                        ).apply()
+                                    }
+                                }
+                            } catch (_: IOException) {
+                                // TUN was closed during shutdown.
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            if (active) setStatus("DNS TUN 중지: " + e.javaClass.simpleName)
+        } finally {
+            closeTunnel()
+            stopSelf()
+        }
+    }
+
+    private fun resolveWithDoh(network: Network, endpoint: String, dns: ByteArray): ByteArray {
+        // Network.openConnection explicitly binds DoH traffic to Wi-Fi, never cellular.
+        val conn = network.openConnection(URL(endpoint)) as HttpsURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 3500
+            conn.readTimeout = 3500
+            conn.setRequestProperty("Content-Type", "application/dns-message")
+            conn.setRequestProperty("Accept", "application/dns-message")
+            conn.outputStream.use { it.write(dns) }
+            val code = conn.responseCode
+            if (code != 200) throw IOException("DoH HTTP $code")
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.size !in 12..1200) throw IOException("DNS response too large/invalid")
+            return bytes
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun setStatus(value: String) {
+        prefs.edit().putString("status", value).apply()
+    }
+
+    @Synchronized
+    private fun closeTunnel() {
+        if (!active && tun == null) {
+            running = false
+            return
+        }
+        active = false
+        running = false
+        try { tun?.close() } catch (_: Exception) { }
+        tun = null
+        setStatus("중지됨")
+    }
+
+    override fun onRevoke() {
+        closeTunnel()
+        stopSelf()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        closeTunnel()
+        workers.shutdownNow()
+        super.onDestroy()
+    }
+}
