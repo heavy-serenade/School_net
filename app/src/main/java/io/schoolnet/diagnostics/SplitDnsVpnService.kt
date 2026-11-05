@@ -21,9 +21,11 @@ import java.util.concurrent.Executors
 import javax.net.ssl.HttpsURLConnection
 
 /**
- * Experimental per-app DNS-only split tunnel:
- * Only the game is included and the only TUN route is 10.233.0.1/32.
- * No game data is proxied. It remains on the underlying network.
+ * All-app DNS-only split tunnel:
+ * No application allowlist is configured, so Android applies the VPN DNS
+ * configuration to every eligible app. Only 10.233.0.1/32 is routed into
+ * the local TUN; ordinary app traffic stays on the underlying Wi-Fi.
+ * This does NOT tunnel arbitrary traffic or bypass IP/port restrictions.
  */
 class SplitDnsVpnService : VpnService() {
     companion object {
@@ -33,7 +35,6 @@ class SplitDnsVpnService : VpnService() {
         const val DEFAULT_ENDPOINT = "https://unfiltered.adguard-dns.com/dns-query"
         private const val CHANNEL_ID = "schoolnet_dns_v1"
         private const val NOTIFICATION_ID = 405
-        private const val GAME_PACKAGE = "com.supercell.brawlstars"
 
         @Volatile var running: Boolean = false
             private set
@@ -94,7 +95,8 @@ class SplitDnsVpnService : VpnService() {
                 .addAddress("10.233.0.2", 32)
                 .addDnsServer("10.233.0.1")
                 .addRoute("10.233.0.1", 32)
-                .addAllowedApplication(GAME_PACKAGE)
+                // An empty allowlist means ALL applications use this VPN DNS.
+                // The sole /32 DNS route leaves other traffic on Wi-Fi.
 
             val mainIntent = PendingIntent.getActivity(
                 this, 0, Intent(this, MainActivity::class.java),
