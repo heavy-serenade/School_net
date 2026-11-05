@@ -2,6 +2,8 @@ package io.schoolnet.diagnostics
 
 import android.app.Activity
 import android.content.Context
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
@@ -17,6 +19,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
+import android.widget.Toast
 import android.widget.TextView
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -51,12 +54,18 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var resultsText: TextView
     private lateinit var runButton: Button
+    private var latestReport: String = ""
 
     private data class Options(
         val systemDns: Boolean,
         val doh: Boolean,
         val direct: Boolean,
         val proxy: Boolean,
+        val networkInfo: Boolean,
+        val redirectTrace: Boolean,
+        val tcp443: Boolean,
+        val udpStun: Boolean,
+        val googleDoh: Boolean,
         val proxyHost: String,
         val proxyPort: Int?
     )
@@ -122,6 +131,19 @@ class MainActivity : Activity() {
         root.addView(controlsCard)
         root.addView(space(14))
 
+        val advancedCard = card()
+        advancedCard.addView(label("게임 연결 진단 · v0.3", 17f, white, true))
+        advancedCard.addView(space(6))
+        advancedCard.addView(label("서로 다른 게임의 공통 네트워크 실패 원인을 좁히는 검사입니다. 게임 자체의 로그인 성공을 보장하지 않습니다.", 12f, muted))
+        advancedCard.addView(space(12))
+        addToggle(advancedCard, "현재 네트워크 정보", "DNS 서버 · 인터넷 검증 상태 · Private DNS 설정", "network_info", true)
+        addToggle(advancedCard, "HTTPS 리디렉션 추적", "HTTP 301/302 뒤의 목적지 연결 확인", "redirect_trace", true)
+        addToggle(advancedCard, "TCP 443 연결", "입력 도메인의 TCP 연결 성립 여부만 검사", "tcp_443", true)
+        addToggle(advancedCard, "UDP STUN 응답", "공개 STUN 서버에 UDP 요청 후 응답 확인 (게임 서버 검사가 아님)", "udp_stun", true)
+        addToggle(advancedCard, "Google DoH 비교", "기존 Cloudflare DoH와 별도 서비스 비교", "google_doh", true)
+        root.addView(advancedCard)
+        root.addView(space(14))
+
         val proxyCard = card()
         proxyCard.addView(label("프록시 옵션", 17f, white, true))
         proxyCard.addView(space(7))
@@ -147,6 +169,33 @@ class MainActivity : Activity() {
             setOnClickListener { startChecks() }
         }
         root.addView(runButton)
+        root.addView(space(12))
+        val compareButton = Button(this).apply {
+            text = "Wi-Fi / 모바일 데이터 결과 비교"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(white)
+            background = rounded(panelBg, 12f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(48))
+            setOnClickListener { showComparison() }
+        }
+        root.addView(compareButton)
+        root.addView(space(10))
+        val copyButton = Button(this).apply {
+            text = "현재 결과 복사"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(white)
+            background = rounded(panelBg, 12f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(48))
+            setOnClickListener {
+                val report = resultsText.text.toString()
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("SchoolNet network report", report))
+                Toast.makeText(this@MainActivity, "결과를 복사했습니다", Toast.LENGTH_SHORT).show()
+            }
+        }
+        root.addView(copyButton)
         root.addView(space(14))
 
         val resultsCard = card()
@@ -157,7 +206,7 @@ class MainActivity : Activity() {
         resultsCard.addView(resultsText)
         root.addView(resultsCard)
         root.addView(space(20))
-        root.addView(label("v0.2  •  진단 앱\nDoH 조회는 기기 전체 DNS 변경이 아닙니다. 이 앱은 타 앱 트래픽을 가로채거나 차단 정책을 자동 우회하지 않습니다.", 12f, muted))
+        root.addView(label("v0.3  •  진단 앱\nUDP STUN 성공/실패는 특정 게임 트래픽 허용/차단의 증거가 아닙니다. 앱별 로그인 통신을 관찰하거나 다른 앱의 트래픽을 우회하지 않습니다.", 12f, muted))
         setContentView(scroll)
     }
 
@@ -214,10 +263,17 @@ class MainActivity : Activity() {
             prefs.getBoolean("doh", false),
             prefs.getBoolean("direct", true),
             prefs.getBoolean("proxy", false),
+            prefs.getBoolean("network_info", true),
+            prefs.getBoolean("redirect_trace", true),
+            prefs.getBoolean("tcp_443", true),
+            prefs.getBoolean("udp_stun", true),
+            prefs.getBoolean("google_doh", true),
             pHost,
             pPort
         )
-        if (!options.systemDns && !options.doh && !options.direct && !options.proxy) {
+        if (!options.systemDns && !options.doh && !options.direct && !options.proxy &&
+            !options.networkInfo && !options.redirectTrace && !options.tcp443 &&
+            !options.udpStun && !options.googleDoh) {
             resultsText.text = "켜진 기능이 없습니다. 검사할 항목을 하나 이상 선택하세요."
             return
         }
@@ -228,11 +284,16 @@ class MainActivity : Activity() {
         runButton.text = "진단 진행 중…"
         resultsText.text = "선택한 검사 실행 중…"
 
+        val networkCategory = currentNetworkCategory()
         worker.execute {
             val report = runChecks(host, options)
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     resultsText.text = report
+                    latestReport = report
+                    if (networkCategory != null) {
+                        prefs.edit().putString("report_" + networkCategory, report).apply()
+                    }
                     runButton.isEnabled = true
                     runButton.text = "다시 측정"
                     refreshNetwork()
@@ -242,7 +303,11 @@ class MainActivity : Activity() {
     }
 
     private fun runChecks(host: String, settings: Options): String {
-        val parts = mutableListOf("대상: " + host)
+        val parts = mutableListOf("대상: " + host + "\n연결 유형: " +
+            (currentNetworkCategory() ?: "기타/VPN"))
+        if (settings.networkInfo) {
+            parts.add(NetworkProbes.networkDescription(this))
+        }
         if (settings.systemDns) {
             val start = System.nanoTime()
             try {
@@ -292,6 +357,18 @@ class MainActivity : Activity() {
         if (settings.direct) {
             parts.add(checkHttps(host, null, "직접 HTTPS"))
         }
+        if (settings.redirectTrace) {
+            parts.add(NetworkProbes.redirectTrace(host))
+        }
+        if (settings.tcp443) {
+            parts.add(NetworkProbes.tcp443(host))
+        }
+        if (settings.udpStun) {
+            parts.add(NetworkProbes.udpStun())
+        }
+        if (settings.googleDoh) {
+            parts.add(NetworkProbes.googleDoh(host))
+        }
         if (settings.proxy) {
             val proxyValid = settings.proxyHost.matches(Regex("[A-Za-z0-9.-]+")) &&
                 settings.proxyPort != null && settings.proxyPort in 1..65535
@@ -305,7 +382,9 @@ class MainActivity : Activity() {
                 parts.add(checkHttps(host, proxy, "프록시 HTTPS"))
             }
         }
-        parts.add("\n결과 해석: 성공은 해당 경로로 서버에 도달했다는 뜻이며, 실패만으로 차단 원인을 단정할 수 없습니다.")
+        parts.add("\n결과 해석: TCP/HTTPS 성공은 실제 게임 로그인의 성공을 뜻하지 않습니다. " +
+            "UDP STUN은 특정 게임 서버 테스트가 아닙니다. " +
+            "Wi-Fi·모바일 데이터에서 동일한 설정으로 비교한 뒤 판단하세요.")
         return parts.joinToString("\n\n")
     }
 
@@ -331,6 +410,29 @@ class MainActivity : Activity() {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun currentNetworkCategory(): String? {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return null
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> null
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+            else -> null
+        }
+    }
+
+    private fun showComparison() {
+        val wifi = prefs.getString("report_wifi", null)
+        val mobile = prefs.getString("report_mobile", null)
+        val report = "Wi-Fi / 모바일 비교\n\n" +
+            "학교 Wi-Fi:\n" + (wifi ?: "아직 측정한 결과 없음") +
+            "\n\n------------------------\n\n" +
+            "모바일 데이터:\n" + (mobile ?: "아직 측정한 결과 없음") +
+            "\n\n두 네트워크에서 같은 도메인과 같은 설정을 사용해야 비교가 유효합니다."
+        resultsText.text = report
+        latestReport = report
     }
 
     private fun refreshNetwork() {
