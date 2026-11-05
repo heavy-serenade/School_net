@@ -214,36 +214,76 @@ class SplitDnsActivity : Activity() {
     }
 
     private fun changeTunnel() {
+        status.text = "시작 버튼 입력 확인 · 연결 상태 검사 중"
         if (SplitDnsVpnService.running) {
-            startService(Intent(this, SplitDnsVpnService::class.java).setAction(SplitDnsVpnService.ACTION_STOP))
-            status.postDelayed({ refresh() }, 300)
+            try {
+                startService(Intent(this, SplitDnsVpnService::class.java)
+                    .setAction(SplitDnsVpnService.ACTION_STOP))
+                status.text = "DNS 분리 중지 요청 전송"
+            } catch (e: Exception) {
+                status.text = "중지 실패: " + e.javaClass.simpleName + ": " + e.message
+            }
+            status.postDelayed({ refresh() }, 800)
             return
         }
-        if (wifi() == null || validEndpoint() == null) {
-            Toast.makeText(this, "Wi-Fi와 HTTPS DNS 주소를 확인하세요.", Toast.LENGTH_LONG).show()
+        val currentWifi = wifi()
+        val endpoint = validEndpoint()
+        if (currentWifi == null) {
+            status.text = "시작 중단: Android에서 Wi-Fi 네트워크를 찾지 못했습니다."
+            Toast.makeText(this, "Wi-Fi 연결 확인 필요", Toast.LENGTH_LONG).show()
             return
         }
-        val permission = VpnService.prepare(this)
-        if (permission != null) {
-            @Suppress("DEPRECATION")
-            startActivityForResult(permission, 640)
-        } else startTunnel()
+        if (endpoint == null) {
+            status.text = "시작 중단: DNS 서버 HTTPS 주소가 올바르지 않습니다."
+            Toast.makeText(this, "DNS 주소 확인 필요", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            status.text = "VPN 권한 상태 확인 중…"
+            val permission = VpnService.prepare(this)
+            if (permission != null) {
+                status.text = "Android VPN 승인 창을 요청했습니다."
+                @Suppress("DEPRECATION")
+                startActivityForResult(permission, 640)
+            } else {
+                status.text = "이미 VPN 권한이 승인되어 있습니다. 서비스 시작 중…"
+                startTunnel()
+            }
+        } catch (e: Exception) {
+            status.text = "VPN 권한 요청 실패: " + e.javaClass.simpleName + ": " + e.message
+        }
     }
 
     @Deprecated("Android VPN permission result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 640 && resultCode == RESULT_OK) startTunnel()
+        if (requestCode == 640) {
+            if (resultCode == RESULT_OK) {
+                status.text = "VPN 권한 승인 완료. 서비스 시작 중…"
+                startTunnel()
+            } else {
+                status.text = "Android VPN 권한이 거부되거나 취소됐습니다."
+            }
+        }
     }
 
     private fun startTunnel() {
-        val endpoint = validEndpoint()?.toString() ?: return
+        val endpoint = validEndpoint()?.toString()
+        if (endpoint == null) {
+            status.text = "시작 실패: DNS 주소가 유효하지 않습니다."
+            return
+        }
         prefs.edit().putString("endpoint", endpoint).apply()
         val intent = Intent(this, SplitDnsVpnService::class.java)
             .setAction(SplitDnsVpnService.ACTION_START)
             .putExtra(SplitDnsVpnService.EXTRA_ENDPOINT, endpoint)
-        startForegroundService(intent)
-        status.postDelayed({ if (!isFinishing && !isDestroyed) refresh() }, 550)
+        try {
+            startForegroundService(intent)
+            status.text = "VPN 서비스 시작 명령 전송 완료. 잠시 후 상태 확인…"
+            status.postDelayed({ if (!isFinishing && !isDestroyed) refresh() }, 1200)
+        } catch (e: Exception) {
+            status.text = "VPN 서비스 실행 실패: " + e.javaClass.simpleName + ": " + e.message
+        }
     }
 
     private fun refresh() {
