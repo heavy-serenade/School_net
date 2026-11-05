@@ -96,3 +96,11 @@ GitHub → Actions → **Build Android APK** → **Run workflow** 또는 main에
 - 이 DNS 전용 모드는 일반 VPN/프록시 서비스나 사용자 소유 중계 서버를 제공하지 않습니다.
 - UDP/53 IPv4 패킷만 구현합니다. DNS-over-TCP, 앱 자체 DoH, IPv6 전용 DNS 및 비표준 DNS 경로는 미지원입니다.
 - 학교 네트워크 사용 지침을 확인하고 허용된 네트워크에서만 테스트하세요.
+
+## v0.6.1 TUN 입력 즉시 종료 버그 수정
+- Android `VpnService.Builder`는 기본적으로 TUN FD를 **non-blocking**으로 생성함.
+- 종전 구현은 `read() == 0`을 종료로 해석하고 서비스 자체를 중단함 (`TUN read() 종료: 반환값=0, active=true`).
+- `setBlocking(true)`로 DNS 패킷 수신을 대기하고, 혹시 `read() == 0`이 오면 짧게 대기 후 재시도하도록 보완.
+- `read() < 0`만 EOF로 취급, 읽기 예외 및 권한 철회는 별도로 기록.
+- IPv4 DNS만 VPN에 넣고 일반 게임 IPv6 연결이 차단되지 않도록 `allowFamily(AF_INET6)` 설정.
+- **빌드 성공은 실기기에서의 로그인 성공을 보증하지 않음.** Wi-Fi에서 AdGuard DNS가 응답하는지 확인하고, VPN 상태 및 DNS 요청 횟수를 다시 검사.

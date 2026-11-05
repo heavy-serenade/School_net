@@ -86,6 +86,11 @@ class SplitDnsVpnService : VpnService() {
             val builder = Builder()
                 .setSession("SchoolNet · Brawl Stars DNS only")
                 .setMtu(1500)
+                // Android defaults the TUN fd to NON-BLOCKING. A 0-byte read
+                // must never be mistaken for an automatic VPN shutdown.
+                .setBlocking(true)
+                // Preserve normal IPv6 game networking; only IPv4 DNS is tunneled.
+                .allowFamily(android.system.OsConstants.AF_INET6)
                 .addAddress("10.233.0.2", 32)
                 .addDnsServer("10.233.0.1")
                 .addRoute("10.233.0.1", 32)
@@ -108,7 +113,7 @@ class SplitDnsVpnService : VpnService() {
                 isDaemon = true
                 start()
             }
-            setStatus("VPN 연결 성공 · DNS 요청 대기 중")
+            setStatus("VPN 연결 성공 · TUN blocking read 대기 중")
         } catch (e: Exception) {
             closeTunnel()
             setStatus("시작 실패: " + e.javaClass.simpleName + ": " + (e.message ?: "원인 불명"))
@@ -143,8 +148,14 @@ class SplitDnsVpnService : VpnService() {
                     val buffer = ByteArray(32767)
                     while (active) {
                         val len = input.read(buffer)
-                        if (len <= 0) {
-                            setStatus("TUN read() 종료: 반환값=" + len + ", active=" + active)
+                        if (len == 0) {
+                            // Some devices may report an empty read even with
+                            // a blocking TUN. Keep the tunnel alive without spinning.
+                            Thread.sleep(25)
+                            continue
+                        }
+                        if (len < 0) {
+                            setStatus("TUN EOF: 읽기 스트림 종료 (active=" + active + ")")
                             break
                         }
                         val request = DnsPacketCodec.decode(buffer.copyOf(len)) ?: continue
@@ -182,7 +193,7 @@ class SplitDnsVpnService : VpnService() {
             if (active) setStatus("DNS TUN 오류: " + e.javaClass.simpleName + ": " + (e.message ?: "원인 불명"))
         } finally {
             if (active && prefs.getString("status", "")?.startsWith("DNS TUN 오류") != true &&
-                prefs.getString("status", "")?.startsWith("TUN read() 종료") != true) {
+                prefs.getString("status", "")?.startsWith("TUN EOF") != true) {
                 setStatus("DNS TUN 종료: 읽기 루프에서 예기치 않게 빠져나옴")
             }
             closeTunnel()
