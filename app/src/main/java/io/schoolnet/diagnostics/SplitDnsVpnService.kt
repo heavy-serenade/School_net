@@ -48,12 +48,19 @@ class SplitDnsVpnService : VpnService() {
 
     private fun schoolWifi(): Network? {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        return cm.allNetworks.firstOrNull { network ->
-            val c = cm.getNetworkCapabilities(network)
-            c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        val candidates = cm.allNetworks.filter { network ->
+            val caps = cm.getNetworkCapabilities(network)
+            caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
         }
+        // A Wi-Fi switch may create a new Android Network object.
+        // Never reuse a Network obtained when the VPN was originally started.
+        return candidates.firstOrNull { network ->
+            cm.getNetworkCapabilities(network)?.hasCapability(
+                NetworkCapabilities.NET_CAPABILITY_VALIDATED
+            ) == true
+        } ?: candidates.firstOrNull()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -111,7 +118,8 @@ class SplitDnsVpnService : VpnService() {
             setStatus("연결됨")
             prefs.edit().putInt("queries", 0).putInt("failures", 0).apply()
             setStatus("4/4: DNS 패킷 처리 스레드 시작 중")
-            ioThread = Thread({ runTunnel(device, wifi, endpoint) }, "SchoolNet-DNS-TUN").apply {
+            setUnderlyingNetworks(arrayOf(wifi))
+            ioThread = Thread({ runTunnel(device, endpoint) }, "SchoolNet-DNS-TUN").apply {
                 isDaemon = true
                 start()
             }
@@ -143,7 +151,7 @@ class SplitDnsVpnService : VpnService() {
         startForeground(NOTIFICATION_ID, notification)
     }
 
-    private fun runTunnel(device: ParcelFileDescriptor, wifi: Network, endpoint: String) {
+    private fun runTunnel(device: ParcelFileDescriptor, endpoint: String) {
         try {
             FileInputStream(device.fileDescriptor).use { input ->
                 FileOutputStream(device.fileDescriptor).use { output ->
@@ -164,7 +172,7 @@ class SplitDnsVpnService : VpnService() {
                         workers.execute {
                             if (!active) return@execute
                             val answer = try {
-                                resolveWithDoh(wifi, endpoint, request.query)
+                                resolveWithDoh(endpoint, request.query)
                             } catch (e: Exception) {
                                 val error = e.javaClass.simpleName +
                                     (e.message?.take(70)?.let { ": $it" } ?: "")
@@ -203,8 +211,11 @@ class SplitDnsVpnService : VpnService() {
         }
     }
 
-    private fun resolveWithDoh(network: Network, endpoint: String, dns: ByteArray): ByteArray {
-        // Network.openConnection explicitly binds DoH traffic to Wi-Fi, never cellular.
+    private fun resolveWithDoh(endpoint: String, dns: ByteArray): ByteArray {
+        // A new SSID can mean a new Android Network. Re-evaluate every request;
+        // never fall back to cellular if the Wi-Fi has gone away.
+        val network = schoolWifi() ?: throw IOException("Wi-Fi connection unavailable")
+        setUnderlyingNetworks(arrayOf(network))
         val conn = network.openConnection(URL(endpoint)) as HttpsURLConnection
         try {
             conn.requestMethod = "POST"

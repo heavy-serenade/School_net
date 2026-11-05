@@ -26,3 +26,10 @@
 
 ## APK 다운로드
 GitHub → Actions → 최신 성공한 **Build Android APK** → **SchoolNet-debug-apk** 아티팩트.
+
+## v0.8.1 Wi-Fi 전환 대응
+- Wi-Fi가 변경될 때 이전 Android `Network` 객체를 재사용하던 문제를 수정했습니다.
+- DNS 요청마다 현재 Wi-Fi `Network`를 확인하고 DoH 연결을 해당 Wi-Fi로 명시적으로 보냅니다.
+- `setUnderlyingNetworks`를 갱신해 VPN이 현재 Wi-Fi를 하위 네트워크로 사용하도록 명시합니다.
+- Wi-Fi 연결이 사라지면 모바일 데이터로 자동 우회하지 않고 DNS 요청에 실패 응답합니다.
+- Wi-Fi별 방화벽이나 DNS 정책 차이는 여전히 존재할 수 있으며, 네트워크 자체가 DoH 서버를 차단하면 처리되지 않습니다.
