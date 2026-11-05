@@ -143,7 +143,10 @@ class SplitDnsVpnService : VpnService() {
                     val buffer = ByteArray(32767)
                     while (active) {
                         val len = input.read(buffer)
-                        if (len <= 0) break
+                        if (len <= 0) {
+                            setStatus("TUN read() 종료: 반환값=" + len + ", active=" + active)
+                            break
+                        }
                         val request = DnsPacketCodec.decode(buffer.copyOf(len)) ?: continue
                         workers.execute {
                             if (!active) return@execute
@@ -178,8 +181,9 @@ class SplitDnsVpnService : VpnService() {
         } catch (e: Exception) {
             if (active) setStatus("DNS TUN 오류: " + e.javaClass.simpleName + ": " + (e.message ?: "원인 불명"))
         } finally {
-            if (active && prefs.getString("status", "")?.startsWith("DNS TUN 오류") != true) {
-                setStatus("DNS TUN 입력 종료: 인터페이스가 닫혔거나 읽기 중단")
+            if (active && prefs.getString("status", "")?.startsWith("DNS TUN 오류") != true &&
+                prefs.getString("status", "")?.startsWith("TUN read() 종료") != true) {
+                setStatus("DNS TUN 종료: 읽기 루프에서 예기치 않게 빠져나옴")
             }
             closeTunnel()
             stopSelf()
@@ -226,12 +230,14 @@ class SplitDnsVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        setStatus("VPN 권한이 시스템에 의해 철회됨 (onRevoke)")
         closeTunnel()
         stopSelf()
         super.onRevoke()
     }
 
     override fun onDestroy() {
+        if (active) setStatus("Android 서비스 종료 호출됨 (onDestroy)")
         closeTunnel()
         workers.shutdownNow()
         super.onDestroy()
