@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadDisplayName</key><string>SchoolNet DNS</string>
+  <key>PayloadDescription</key><string>Wi-Fi에서 암호화 DNS(DoH)를 모든 앱에 적용합니다.</string>
+  <key>PayloadIdentifier</key><string>io.schoolnet.dns</string>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadUUID</key><string>59827538-872A-4E7D-87E8-958001636AC4</string>
+  <key>PayloadVersion</key><integer>1</integer>
+  <key>PayloadRemovalDisallowed</key><false/>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadDisplayName</key><string>SchoolNet DoH</string>
+      <key>PayloadIdentifier</key><string>io.schoolnet.dns.doh</string>
+      <key>PayloadType</key><string>com.apple.dnsSettings.managed</string>
+      <key>PayloadUUID</key><string>8BB0997B-9D8C-4A63-8A2E-875FF3A5777C</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>DNSSettings</key>
+      <dict>
+        <key>DNSProtocol</key><string>HTTPS</string>
+        <key>ServerURL</key><string>https://unfiltered.adguard-dns.com/dns-query</string>
+        <key>ServerAddresses</key>
+        <array>
+          <string>94.140.14.140</string>
+          <string>94.140.14.141</string>
+        </array>
+      </dict>
+      <key>OnDemandRules</key>
+      <array>
+        <dict>
+          <key>Action</key><string>Connect</string>
+          <key>InterfaceTypeMatch</key><string>WiFi</string>
+        </dict>
+        <dict>
+          <key>Action</key><string>Disconnect</string>
+        </dict>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

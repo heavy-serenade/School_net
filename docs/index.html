@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SchoolNet for iPhone</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --accent:#0a84ff; --card:#f2f2f7; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#000; --fg:#f2f2f7; --muted:#999; --card:#1c1c1e; } }
+  body { margin:0; padding:24px 16px 48px; background:var(--bg); color:var(--fg);
+         font:16px/1.6 -apple-system, system-ui, sans-serif; max-width:560px; margin-inline:auto; }
+  h1 { font-size:28px; margin:0 0 4px; } p.sub { color:var(--muted); margin:0 0 24px; }
+  a.btn { display:block; text-align:center; background:var(--accent); color:#fff; text-decoration:none;
+          font-weight:600; padding:16px; border-radius:14px; margin:20px 0; }
+  ol { padding-left:20px; } li { margin:8px 0; }
+  .card { background:var(--card); border-radius:14px; padding:14px 16px; margin:16px 0; }
+  .card h2 { font-size:16px; margin:0 0 6px; }
+  code { font-size:14px; }
+</style>
+</head>
+<body>
+<h1>SchoolNet</h1>
+<p class="sub">iPhone용 · Wi-Fi 암호화 DNS(DoH) 프로파일</p>
+
+<a class="btn" href="SchoolNet-DNS.mobileconfig">프로파일 다운로드</a>
+<p>반드시 <b>iPhone의 Safari</b>에서 위 버튼을 누르세요.</p>
+
+<div class="card">
+<h2>설치</h2>
+<ol>
+  <li>"프로파일이 다운로드되었습니다" → <b>허용</b></li>
+  <li><b>설정 → 일반 → VPN 및 기기 관리</b></li>
+  <li><b>SchoolNet DNS</b> → <b>설치</b> → 암호 입력 → 설치</li>
+  <li>"서명되지 않음" 경고는 정상. 그대로 설치.</li>
+</ol>
+</div>
+
+<div class="card">
+<h2>확인</h2>
+<p>설정 → 일반 → VPN 및 기기 관리 → DNS 에서 <b>SchoolNet DoH</b> 선택됨 확인.
+Wi-Fi 연결 시에만 자동 적용, 모바일 데이터에서는 꺼짐.</p>
+</div>
+
+<div class="card">
+<h2>끄기 / 삭제</h2>
+<p>설정 → 일반 → VPN 및 기기 관리 → DNS → <b>없음</b> 선택(임시 끄기).<br>
+완전 삭제: 같은 화면 → SchoolNet DNS → <b>프로파일 제거</b>.</p>
+</div>
+
+<div class="card">
+<h2>한계</h2>
+<p>DNS만 처리합니다. IP·포트 차단, SNI 필터링은 해결 못 합니다.
+일부 앱은 자체 DNS를 써서 적용되지 않을 수 있습니다.
+네트워크가 DoH 서버를 막으면 동작하지 않습니다.</p>
+</div>
+</body>
+</html>

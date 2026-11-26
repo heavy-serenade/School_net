@@ -33,3 +33,11 @@ GitHub → Actions → 최신 성공한 **Build Android APK** → **SchoolNet-de
 - `setUnderlyingNetworks`를 갱신해 VPN이 현재 Wi-Fi를 하위 네트워크로 사용하도록 명시합니다.
 - Wi-Fi 연결이 사라지면 모바일 데이터로 자동 우회하지 않고 DNS 요청에 실패 응답합니다.
 - Wi-Fi별 방화벽이나 DNS 정책 차이는 여전히 존재할 수 있으며, 네트워크 자체가 DoH 서버를 차단하면 처리되지 않습니다.
+
+## iPhone (iOS)
+앱 없이 **DNS 설정 프로파일**로 동일한 DoH를 적용합니다. Wi-Fi에서만 켜지고 모바일 데이터에서는 꺼집니다.
+1. iPhone **Safari**로 `https://heavy-serenade.github.io/School_net/` 열기 → **프로파일 다운로드** → 허용
+2. 설정 → 일반 → VPN 및 기기 관리 → **SchoolNet DNS** → 설치
+3. 끄기: 설정 → 일반 → VPN 및 기기 관리 → DNS → 없음. 삭제: 프로파일 제거.
+
+파일: `docs/SchoolNet-DNS.mobileconfig`. 연결/끊기 버튼 앱은 없음(iOS 앱은 유료 Apple Developer 계정 필요).
